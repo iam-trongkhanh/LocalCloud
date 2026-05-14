@@ -21,7 +21,13 @@ LocalCloud Console is a local cloud control plane:
 
 ## Desired State vs Actual State
 
-`desired_spec` is written by API/UI/CLI/IaC. `actual_state` is written by the reconciler. In V1, actual state is logical and usually mirrors desired state after validation.
+`desired_spec` is written by API/UI/CLI/IaC. `actual_state` is written by the reconciler. In V1 networking, actual state is logical and usually mirrors desired state after validation. In Phase 3A Compute, actual state is synchronized from Docker after reconcile actions.
+
+## Docker Compute Reconciliation
+
+Compute handlers do not call Docker while holding database transactions. They validate IAM, quota, image/type/network rules, reserve IP/port allocations, write desired state, audit events, and a reconcile job, then commit. The reconciler pulls images, creates/starts/stops/restarts/removes containers, syncs Docker state, records instance events, and releases allocations on terminate or failed launch cleanup.
+
+Provider drift is explicit. If a Docker container is missing, LocalCloud marks `actual_state.providerMissing=true` and returns `RESOURCE_DRIFT_DETECTED` where appropriate. It does not silently recreate missing containers in Phase 3A.
 
 ## IaC Execution
 

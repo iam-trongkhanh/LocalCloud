@@ -30,3 +30,17 @@ localcloud stack destroy --id stack-xxxx
 ```
 
 After destroy, quota and cost update because deleted resources no longer count.
+
+## Flow 5: Phase 3A Compute
+
+Prerequisites: Docker Desktop is running, Docker provider is healthy, a VPC exists, a public subnet has `public_ready=true`, and a security group allows inbound TCP 80 from `0.0.0.0/0`.
+
+1. Open Provider Capabilities and confirm Docker is enabled and healthy. Kubernetes remains planned/disabled.
+2. Go to Compute.
+3. Launch `nginx:alpine` as `lc.micro` in the public-ready subnet.
+4. Enable a local public endpoint on container port 80. It binds to `127.0.0.1` by default.
+5. Wait for the reconcile job to finish. The instance should become `RUNNING`.
+6. Open the local public endpoint, then view real Docker logs, stats, instance events, audit events, quota, and cost.
+7. Stop, start, restart, sync, and terminate the instance. Start keeps the same Docker container. Terminate removes the container and releases IP and port allocations.
+
+Jenkins demo: choose `jenkins/jenkins:lts-jdk21`. `lc.medium` must be rejected; `lc.large` is the minimum and `lc.xlarge` is recommended. Jenkins may keep running while application readiness is still starting. LocalCloud does not claim persistent Jenkins data and does not show a fake initial-password button.

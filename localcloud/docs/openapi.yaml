@@ -126,6 +126,78 @@ paths:
     get: { summary: Usage, responses: { "200": { description: Usage } } }
   /v1/costs:
     get: { summary: Deterministic local fake cost, responses: { "200": { description: Costs } } }
+  /v1/compute/images:
+    get:
+      summary: List allowed Docker-backed Compute images
+      responses: { "200": { description: Image metadata with required env, warnings, and default ports } }
+  /v1/compute/instance-types:
+    get:
+      summary: List LocalCloud instance types
+      responses: { "200": { description: Instance type CPU, memory, cost, and warnings } }
+  /v1/compute/workload-profiles:
+    get:
+      summary: List workload profile recommendations
+      responses: { "200": { description: Workload profiles } }
+  /v1/instances:
+    get:
+      summary: List real Docker-backed LocalCloud instances
+      responses: { "200": { description: Instances } }
+    post:
+      summary: Launch Docker-backed instance
+      description: Supports Idempotency-Key. Validates image allow-list, instance type, required env, quota, subnet public readiness, SG public endpoint rules, and provider health.
+      responses:
+        "200": { description: Instance launched and reconciled }
+        "400": { description: VALIDATION_ERROR }
+        "403": { description: ACCESS_DENIED or QUOTA_EXCEEDED }
+        "409": { description: IP_POOL_EXHAUSTED, PUBLIC_PORT_POOL_EXHAUSTED, or conflict }
+        "502": { description: IMAGE_PULL_FAILED or PROVIDER_OPERATION_FAILED }
+        "503": { description: PROVIDER_UNAVAILABLE }
+  /v1/instances/{id}:
+    get:
+      summary: Get instance detail with redacted env
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: Instance detail including runtime_status and readiness_status } }
+    delete:
+      summary: Terminate instance and remove managed Docker container
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: Terminated and allocations released }, "503": { description: PROVIDER_UNAVAILABLE } }
+  /v1/instances/{id}/start:
+    post:
+      summary: Start same existing Docker container
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: Started }, "409": { description: RESOURCE_DRIFT_DETECTED } }
+  /v1/instances/{id}/stop:
+    post:
+      summary: Stop Docker container
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: Stopped }, "409": { description: RESOURCE_DRIFT_DETECTED } }
+  /v1/instances/{id}/restart:
+    post:
+      summary: Restart Docker container
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: Restarted }, "409": { description: RESOURCE_DRIFT_DETECTED } }
+  /v1/instances/{id}/sync:
+    post:
+      summary: Refresh provider state without recreating missing containers
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: Synced }, "409": { description: RESOURCE_DRIFT_DETECTED } }
+  /v1/instances/{id}/logs:
+    get:
+      summary: Read real Docker logs with tail and size limits
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: tail, in: query, required: false, schema: { type: integer, default: 100, maximum: 1000 } }
+      responses: { "200": { description: Logs with truncated flag }, "503": { description: PROVIDER_UNAVAILABLE } }
+  /v1/instances/{id}/stats:
+    get:
+      summary: Read one-shot Docker stats snapshot
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: CPU, memory, network, and block IO stats }, "504": { description: PROVIDER_TIMEOUT } }
+  /v1/instances/{id}/events:
+    get:
+      summary: List instance events
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: Instance events } }
   /v1/stacks:
     get: { summary: List stacks, responses: { "200": { description: Stacks } } }
   /v1/stacks/validate:

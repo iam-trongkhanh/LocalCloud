@@ -40,6 +40,7 @@ const (
 	StatusDeleted          = "DELETED"
 	StatusFailed           = "FAILED"
 	StatusReconcilePending = "RECONCILE_PENDING"
+	StatusReconcileFailed  = "RECONCILE_FAILED"
 
 	JobPending   = "PENDING"
 	JobRunning   = "RUNNING"
@@ -48,23 +49,61 @@ const (
 )
 
 type Config struct {
-	DatabaseURL   string
-	APIPort       string
-	WebOrigin     string
-	SessionSecret string
-	DefaultRegion string
-	BcryptCost    int
+	DatabaseURL                 string
+	APIPort                     string
+	WebOrigin                   string
+	SessionSecret               string
+	DefaultRegion               string
+	BcryptCost                  int
+	DockerProviderEnabled       bool
+	DockerHost                  string
+	KubernetesProviderEnabled   bool
+	PublicPortMin               int
+	PublicPortMax               int
+	AllowLANPublicEndpoints     bool
+	ComputeCPUQuotaDefault      int
+	ComputeMemoryMBQuotaDefault int
+	ComputeMaxSingleMemoryMB    int
+	ComputeMaxSingleCPU         int
+	PublicEndpointQuotaDefault  int
+	DockerPullTimeoutSeconds    int
+	DockerOperationTimeoutSecs  int
+	DockerLogTimeoutSeconds     int
+	DockerStatsTimeoutSeconds   int
+	DockerReadinessTimeoutSecs  int
+	DockerDefaultPlatform       string
+	AllowCommandOverride        bool
+	ReconcileMode               string
 }
 
 func LoadConfig() Config {
 	cost, _ := strconv.Atoi(env("BCRYPT_COST", "12"))
 	return Config{
-		DatabaseURL:   env("DATABASE_URL", "postgres://localcloud:localcloud@localhost:5432/localcloud?sslmode=disable"),
-		APIPort:       env("API_PORT", "8080"),
-		WebOrigin:     env("WEB_ORIGIN", "http://localhost:5173"),
-		SessionSecret: env("SESSION_SECRET", "local-dev-change-me"),
-		DefaultRegion: env("DEFAULT_REGION", "local-1"),
-		BcryptCost:    cost,
+		DatabaseURL:                 env("DATABASE_URL", "postgres://localcloud:localcloud@localhost:5432/localcloud?sslmode=disable"),
+		APIPort:                     env("API_PORT", "8080"),
+		WebOrigin:                   env("WEB_ORIGIN", "http://localhost:5173"),
+		SessionSecret:               env("SESSION_SECRET", "local-dev-change-me"),
+		DefaultRegion:               env("DEFAULT_REGION", "local-1"),
+		BcryptCost:                  cost,
+		DockerProviderEnabled:       envBool("DOCKER_PROVIDER_ENABLED", true),
+		DockerHost:                  env("DOCKER_HOST", "unix:///var/run/docker.sock"),
+		KubernetesProviderEnabled:   envBool("KUBERNETES_PROVIDER_ENABLED", false),
+		PublicPortMin:               envInt("LOCALCLOUD_PUBLIC_PORT_MIN", 10080),
+		PublicPortMax:               envInt("LOCALCLOUD_PUBLIC_PORT_MAX", 10999),
+		AllowLANPublicEndpoints:     envBool("LOCALCLOUD_ALLOW_LAN_PUBLIC_ENDPOINTS", false),
+		ComputeCPUQuotaDefault:      envInt("LOCALCLOUD_COMPUTE_CPU_QUOTA_DEFAULT", 8),
+		ComputeMemoryMBQuotaDefault: envInt("LOCALCLOUD_COMPUTE_MEMORY_MB_QUOTA_DEFAULT", 16384),
+		ComputeMaxSingleMemoryMB:    envInt("LOCALCLOUD_COMPUTE_MAX_SINGLE_INSTANCE_MEMORY_MB", 12288),
+		ComputeMaxSingleCPU:         envInt("LOCALCLOUD_COMPUTE_MAX_SINGLE_INSTANCE_CPU", 6),
+		PublicEndpointQuotaDefault:  envInt("LOCALCLOUD_PUBLIC_ENDPOINT_QUOTA_DEFAULT", 8),
+		DockerPullTimeoutSeconds:    envInt("LOCALCLOUD_DOCKER_PULL_TIMEOUT_SECONDS", 300),
+		DockerOperationTimeoutSecs:  envInt("LOCALCLOUD_DOCKER_OPERATION_TIMEOUT_SECONDS", 60),
+		DockerLogTimeoutSeconds:     envInt("LOCALCLOUD_DOCKER_LOG_TIMEOUT_SECONDS", 10),
+		DockerStatsTimeoutSeconds:   envInt("LOCALCLOUD_DOCKER_STATS_TIMEOUT_SECONDS", 10),
+		DockerReadinessTimeoutSecs:  envInt("LOCALCLOUD_DOCKER_READINESS_TIMEOUT_SECONDS", 5),
+		DockerDefaultPlatform:       env("LOCALCLOUD_DOCKER_DEFAULT_PLATFORM", ""),
+		AllowCommandOverride:        envBool("LOCALCLOUD_ALLOW_COMMAND_OVERRIDE", false),
+		ReconcileMode:               env("RECONCILE_MODE", "inline"),
 	}
 }
 
@@ -73,6 +112,21 @@ func env(k, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func envInt(k string, fallback int) int {
+	if v, err := strconv.Atoi(os.Getenv(k)); err == nil {
+		return v
+	}
+	return fallback
+}
+
+func envBool(k string, fallback bool) bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(k)))
+	if v == "" {
+		return fallback
+	}
+	return v == "true" || v == "1" || v == "yes"
 }
 
 type Server struct {
@@ -242,6 +296,21 @@ func (s *Server) Routes() http.Handler {
 		r.With(s.requireAction("quota:UpdateQuota"), s.idempotencyMiddleware).Post("/quotas", s.updateQuota)
 		r.With(s.requireAction("quota:GetUsage")).Get("/usage", s.usage)
 		r.With(s.requireAction("billing:GetCost")).Get("/costs", s.costs)
+
+		r.With(s.requireAction("compute:ListImages")).Get("/compute/images", s.listComputeImages)
+		r.With(s.requireAction("compute:ListInstanceTypes")).Get("/compute/instance-types", s.listInstanceTypes)
+		r.With(s.requireAction("compute:ListWorkloadProfiles")).Get("/compute/workload-profiles", s.listWorkloadProfiles)
+		r.With(s.requireAction("compute:ListInstances")).Get("/instances", s.listInstances)
+		r.With(s.requireAction("compute:LaunchInstance"), s.idempotencyMiddleware).Post("/instances", s.launchInstance)
+		r.With(s.requireAction("compute:GetInstance")).Get("/instances/{id}", s.getInstance)
+		r.With(s.requireAction("compute:StartInstance"), s.idempotencyMiddleware).Post("/instances/{id}/start", s.startInstance)
+		r.With(s.requireAction("compute:StopInstance"), s.idempotencyMiddleware).Post("/instances/{id}/stop", s.stopInstance)
+		r.With(s.requireAction("compute:RestartInstance"), s.idempotencyMiddleware).Post("/instances/{id}/restart", s.restartInstance)
+		r.With(s.requireAction("compute:SyncInstance"), s.idempotencyMiddleware).Post("/instances/{id}/sync", s.syncInstance)
+		r.With(s.requireAction("compute:TerminateInstance"), s.idempotencyMiddleware).Delete("/instances/{id}", s.terminateInstance)
+		r.With(s.requireAction("compute:GetInstanceLogs")).Get("/instances/{id}/logs", s.instanceLogs)
+		r.With(s.requireAction("compute:GetInstanceStats")).Get("/instances/{id}/stats", s.instanceStats)
+		r.With(s.requireAction("compute:ListInstanceEvents")).Get("/instances/{id}/events", s.listInstanceEvents)
 
 		r.Route("/iam", func(r chi.Router) {
 			r.With(s.requireAction("iam:ListUsers")).Get("/users", s.listUsers)
@@ -824,12 +893,20 @@ func (s *Server) providerCapabilities(w http.ResponseWriter, r *http.Request) {
 	}
 	var providers []map[string]any
 	for _, row := range rows {
+		enabled, healthy, version, reason := row.Enabled, row.Healthy, row.Version, row.Reason
+		if row.Name == "docker" {
+			cap := s.dockerCapability(r.Context())
+			enabled = cap.Enabled
+			healthy = cap.Healthy
+			version = cap.Version
+			reason = cap.Reason
+		}
 		providers = append(providers, map[string]any{
 			"name":                row.Name,
-			"enabled":             row.Enabled,
-			"healthy":             row.Healthy,
-			"version":             row.Version,
-			"reason":              row.Reason,
+			"enabled":             enabled,
+			"healthy":             healthy,
+			"version":             version,
+			"reason":              reason,
 			"requiredForServices": row.RequiredForServices,
 		})
 	}
@@ -1225,6 +1302,18 @@ func (s *Server) checkQuota(ctx context.Context, a *Actor, resourceType string) 
 }
 
 func (s *Server) currentUsage(ctx context.Context, a *Actor, resourceType string) int {
+	switch resourceType {
+	case "instance":
+		return s.countInstances(ctx, a)
+	case "compute_vcpu":
+		return int(math.Ceil(s.sumInstanceCPU(ctx, a)))
+	case "compute_memory_mb":
+		return s.sumInstanceMemory(ctx, a)
+	case "public_endpoint":
+		return s.countPublicEndpoints(ctx, a)
+	case "compute_max_single_instance_memory_mb", "compute_max_single_instance_cpu":
+		return 0
+	}
 	table := map[string]string{
 		"vpc":                 "vpcs",
 		"subnet":              "subnets",
@@ -1254,6 +1343,10 @@ func (s *Server) enqueueJob(ctx context.Context, tx *sql.Tx, a *Actor, resourceT
 func (s *Server) reconcileJob(ctx context.Context, jobID string) {
 	var rt, id, op string
 	if err := s.db.QueryRowContext(ctx, `select resource_type,resource_id,operation from reconcile_jobs where id=$1`, jobID).Scan(&rt, &id, &op); err != nil {
+		return
+	}
+	if rt == "instance" {
+		s.reconcileComputeJob(ctx, jobID, id, op)
 		return
 	}
 	_, _ = s.db.ExecContext(ctx, `update reconcile_jobs set status=$1, attempts=attempts+1, updated_at=now() where id=$2`, JobRunning, jobID)
@@ -2280,6 +2373,7 @@ union all select 'protects', vpc_id, id from security_groups where project_id=$1
 var monthlyPrices = map[string]float64{
 	"vpc": 0.00, "subnet": 0.05, "route_table": 0.05, "route": 0.01,
 	"internet_gateway": 0.10, "security_group": 0.03, "security_group_rule": 0.005, "iac_stack": 0.02,
+	"public_endpoint": 0.10,
 }
 
 func (s *Server) quotas(w http.ResponseWriter, r *http.Request) {
@@ -2346,6 +2440,9 @@ func (s *Server) costs(w http.ResponseWriter, r *http.Request) {
 		total += cost
 		items = append(items, map[string]any{"resourceType": rt, "unitMonthlyCost": price, "quantity": used, "estimatedMonthlyCost": cost})
 	}
+	instanceCosts, instanceTotal := s.instanceCostItems(r.Context(), a)
+	items = append(items, instanceCosts...)
+	total += instanceTotal
 	sort.Slice(items, func(i, j int) bool {
 		return fmt.Sprint(items[i]["resourceType"]) < fmt.Sprint(items[j]["resourceType"])
 	})
@@ -2400,6 +2497,8 @@ func (s *Server) resourceExplorer(w http.ResponseWriter, r *http.Request) {
 		{"internet_gateways", "internet_gateway", "name", "status", "/vpc/internet-gateways/", "vpc", true},
 		{"security_groups", "security_group", "name", "status", "/vpc/security-groups/", "vpc", true},
 		{"iac_stacks", "iac_stack", "name", "status", "/iac/stacks/", "iac", true},
+		{"instances", "instance", "name", "status", "/compute/instances/", "compute", true},
+		{"instance_public_endpoints", "instance_public_endpoint", "url", "status", "/compute/endpoints/", "compute", false},
 	}
 	var items []map[string]any
 	for _, src := range sources {

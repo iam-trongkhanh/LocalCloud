@@ -9,5 +9,8 @@
 - Web auth uses an HttpOnly local-development session cookie.
 - CLI auth uses local headers and is not AWS SigV4.
 - Stack traces are not exposed to the frontend.
+- Docker-backed instances are constrained to bridge networking, no privileged mode, no host network/PID/IPC, no arbitrary bind mounts, no Docker socket mount, no extra capabilities, and no device mounts.
+- Docker socket access for the API container is powerful and local-development only.
+- Compute environment values are redacted when keys contain `PASSWORD`, `SECRET`, `TOKEN`, `KEY`, `CREDENTIAL`, or `AUTH`.
 
 The seed admin password `admin123` is insecure and documented only for local development.

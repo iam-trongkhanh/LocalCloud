@@ -23,9 +23,94 @@ func main() {
 	root := &cobra.Command{Use: "localcloud", Short: "LocalCloud Console CLI"}
 	root.AddCommand(authCmd(), iamCmd())
 	root.AddCommand(vpcCmd(), subnetCmd(), routeTableCmd(), routeCmd(), igwCmd(), sgCmd(), auditCmd(), quotaCmd(), stackCmd())
+	root.AddCommand(computeCmd(), instanceCmd())
 	if err := root.Execute(); err != nil {
 		os.Exit(1)
 	}
+}
+
+func computeCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "compute"}
+	images := &cobra.Command{Use: "images"}
+	images.AddCommand(&cobra.Command{Use: "list", RunE: func(cmd *cobra.Command, args []string) error { return do("GET", "/v1/compute/images", nil) }})
+	types := &cobra.Command{Use: "instance-types"}
+	types.AddCommand(&cobra.Command{Use: "list", RunE: func(cmd *cobra.Command, args []string) error { return do("GET", "/v1/compute/instance-types", nil) }})
+	profiles := &cobra.Command{Use: "workload-profiles"}
+	profiles.AddCommand(&cobra.Command{Use: "list", RunE: func(cmd *cobra.Command, args []string) error { return do("GET", "/v1/compute/workload-profiles", nil) }})
+	cmd.AddCommand(images, types, profiles)
+	return cmd
+}
+
+func instanceCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "instance"}
+	cmd.AddCommand(&cobra.Command{Use: "list", RunE: func(cmd *cobra.Command, args []string) error { return do("GET", "/v1/instances", nil) }})
+
+	var name, image, typ, vpc, subnet string
+	var sgs []string
+	var public bool
+	var port int
+	var envs []string
+	launch := &cobra.Command{Use: "launch", RunE: func(cmd *cobra.Command, args []string) error {
+		env := map[string]string{}
+		for _, pair := range envs {
+			parts := strings.SplitN(pair, "=", 2)
+			if len(parts) != 2 {
+				return fmt.Errorf("env must be KEY=VALUE")
+			}
+			env[parts[0]] = parts[1]
+		}
+		return do("POST", "/v1/instances", map[string]any{
+			"name": name, "imageId": image, "image": image, "instanceType": typ, "vpcId": vpc, "subnetId": subnet,
+			"securityGroupIds": sgs,
+			"publicEndpoint":   map[string]any{"enabled": public, "containerPort": port, "protocol": "http"},
+			"env":              env,
+		})
+	}}
+	launch.Flags().StringVar(&name, "name", "", "instance name")
+	launch.Flags().StringVar(&image, "image", "", "image id or full image reference")
+	launch.Flags().StringVar(&typ, "type", "lc.micro", "instance type")
+	launch.Flags().StringVar(&vpc, "vpc", "", "vpc id")
+	launch.Flags().StringVar(&subnet, "subnet", "", "subnet id")
+	launch.Flags().StringSliceVar(&sgs, "sg", nil, "security group id; repeat or comma-separate")
+	launch.Flags().BoolVar(&public, "public", false, "create local public endpoint")
+	launch.Flags().IntVar(&port, "port", 80, "container port for local public endpoint")
+	launch.Flags().StringSliceVar(&envs, "env", nil, "environment variable KEY=VALUE")
+
+	var id string
+	get := &cobra.Command{Use: "get", RunE: func(cmd *cobra.Command, args []string) error { return do("GET", "/v1/instances/"+id, nil) }}
+	get.Flags().StringVar(&id, "id", "", "instance id")
+	start := &cobra.Command{Use: "start", RunE: func(cmd *cobra.Command, args []string) error {
+		return do("POST", "/v1/instances/"+id+"/start", map[string]any{})
+	}}
+	start.Flags().StringVar(&id, "id", "", "instance id")
+	stop := &cobra.Command{Use: "stop", RunE: func(cmd *cobra.Command, args []string) error {
+		return do("POST", "/v1/instances/"+id+"/stop", map[string]any{})
+	}}
+	stop.Flags().StringVar(&id, "id", "", "instance id")
+	restart := &cobra.Command{Use: "restart", RunE: func(cmd *cobra.Command, args []string) error {
+		return do("POST", "/v1/instances/"+id+"/restart", map[string]any{})
+	}}
+	restart.Flags().StringVar(&id, "id", "", "instance id")
+	sync := &cobra.Command{Use: "sync", RunE: func(cmd *cobra.Command, args []string) error {
+		return do("POST", "/v1/instances/"+id+"/sync", map[string]any{})
+	}}
+	sync.Flags().StringVar(&id, "id", "", "instance id")
+	terminate := &cobra.Command{Use: "terminate", RunE: func(cmd *cobra.Command, args []string) error { return do("DELETE", "/v1/instances/"+id, nil) }}
+	terminate.Flags().StringVar(&id, "id", "", "instance id")
+
+	var tail int
+	logs := &cobra.Command{Use: "logs", RunE: func(cmd *cobra.Command, args []string) error {
+		return do("GET", fmt.Sprintf("/v1/instances/%s/logs?tail=%d", id, tail), nil)
+	}}
+	logs.Flags().StringVar(&id, "id", "", "instance id")
+	logs.Flags().IntVar(&tail, "tail", 100, "log lines")
+	stats := &cobra.Command{Use: "stats", RunE: func(cmd *cobra.Command, args []string) error { return do("GET", "/v1/instances/"+id+"/stats", nil) }}
+	stats.Flags().StringVar(&id, "id", "", "instance id")
+	events := &cobra.Command{Use: "events", RunE: func(cmd *cobra.Command, args []string) error { return do("GET", "/v1/instances/"+id+"/events", nil) }}
+	events.Flags().StringVar(&id, "id", "", "instance id")
+
+	cmd.AddCommand(launch, get, start, stop, restart, sync, terminate, logs, stats, events)
+	return cmd
 }
 
 func iamCmd() *cobra.Command {

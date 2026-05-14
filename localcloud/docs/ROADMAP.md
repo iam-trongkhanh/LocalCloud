@@ -2,8 +2,8 @@
 
 ## Phase 3
 
-- Compute
-- Kubernetes
+- Phase 3A Compute: complete in this implementation as Docker-backed LocalCloud instances.
+- Phase 3B Kubernetes: next/future. No Kubernetes CRUD is implemented in Phase 3A.
 
 ## Phase 4
 
@@ -22,5 +22,6 @@
 - GitOps
 - Registry
 - Backup/Restore
+- Persistent volumes
 
 All future phases must remain disabled/planned until real provider-backed behavior exists.

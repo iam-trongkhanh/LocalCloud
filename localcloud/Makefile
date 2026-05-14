@@ -3,7 +3,7 @@ COMPOSE := docker compose -f infra/docker-compose.yml
 API_ENV := apps/api/.env
 WEB_ENV := apps/web/.env
 
-.PHONY: doctor dev migrate seed test e2e cli-smoke down logs
+.PHONY: doctor dev migrate seed test e2e cli-smoke compute-smoke down logs
 
 doctor:
 	bash infra/scripts/doctor.sh
@@ -36,6 +36,9 @@ e2e:
 
 cli-smoke:
 	bash infra/scripts/cli-smoke.sh
+
+compute-smoke:
+	bash infra/scripts/compute-smoke.sh
 
 down:
 	$(COMPOSE) down -v

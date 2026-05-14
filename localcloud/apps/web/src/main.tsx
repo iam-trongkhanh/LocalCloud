@@ -119,7 +119,7 @@ function TopBar({ ctx, onNavigate }: { ctx: Me; onNavigate: (page: string) => vo
 
 const navItems = [
   ["home", "Console Home"], ["resources", "Resource Explorer"], ["iam", "IAM"], ["vpc", "VPC / Networking"],
-  ["compute", "Compute", true], ["kubernetes", "Kubernetes", true], ["loadbalancing", "Load Balancing", true],
+  ["compute", "Compute"], ["kubernetes", "Kubernetes", true], ["loadbalancing", "Load Balancing", true],
   ["dns", "DNS", true], ["storage", "Object Storage", true], ["database", "Database", true], ["secrets", "Secrets Manager", true],
   ["monitoring", "Monitoring", true], ["logs", "Logs", true], ["alarms", "Alarms", true], ["audit", "Audit Trail"],
   ["quota", "Quota & Billing"], ["iac", "IaC Stacks"], ["providers", "Provider Capabilities"], ["devops", "DevOps", true], ["cli", "CLI"]
@@ -130,6 +130,7 @@ function renderPage(page: string, setPage: (p: string) => void) {
   if (page === "resources") return <ResourceExplorer />;
   if (page === "iam") return <IAM />;
   if (page === "vpc") return <Networking />;
+  if (page === "compute") return <Compute />;
   if (page === "audit") return <Audit />;
   if (page === "quota") return <QuotaBilling />;
   if (page === "iac") return <IaC />;
@@ -159,17 +160,19 @@ function Home({ setPage }: { setPage: (p: string) => void }) {
     return m;
   }, [resources.data]);
   return (
-    <Page title="Console Home" desc="Operate local IAM, networking, governance, and IaC resources through the backend control plane.">
+    <Page title="Console Home" desc="Operate local IAM, networking, Docker-backed compute, governance, and IaC resources through the backend control plane.">
       <div className="quick">
         <button onClick={() => setPage("vpc")}>Create VPC</button>
         <button onClick={() => setPage("iam")}>Create IAM user</button>
         <button onClick={() => setPage("vpc")}>Create security group</button>
+        <button onClick={() => setPage("compute")}>Launch instance</button>
         <button onClick={() => setPage("audit")}>Open Audit Trail</button>
         <button onClick={() => setPage("iac")}>Open IaC Stacks</button>
       </div>
       <div className="cards">
         <Card title="IAM resources" value={counts.iam || 0} />
         <Card title="Networking resources" value={counts.vpc || 0} />
+        <Card title="Compute resources" value={counts.compute || 0} />
         <Card title="IaC stacks" value={counts.iac || 0} />
         <Card title="Local monthly cost" value={(cost.data?.data.estimatedMonthlyCost || 0).toFixed(3)} />
       </div>
@@ -328,6 +331,170 @@ function SecurityGroupPanel({ vpcs, sgs, onDone }: { vpcs: AnyRow[]; sgs: AnyRow
   const m1 = useMutation({ mutationFn: (v: any) => api("/v1/security-groups", { method: "POST", body: JSON.stringify(v) }), onSuccess: onDone });
   const m2 = useMutation({ mutationFn: (v: any) => api(`/v1/security-groups/${v.sg}/rules`, { method: "POST", body: JSON.stringify({ direction: "inbound", protocol: "tcp", fromPort: Number(v.fromPort), toPort: Number(v.toPort), sourceCidr: v.sourceCidr }) }), onSuccess: onDone });
   return <><InlineForm onSubmit={sg.handleSubmit((v) => m1.mutate(v))} error={m1.error?.message}><Select form={sg} name="vpcId" rows={vpcs} label="name" /><input {...sg.register("name")} /><button disabled={!vpcs.length} title={!vpcs.length ? "Create a VPC first" : ""}>Create SG</button></InlineForm><InlineForm onSubmit={rule.handleSubmit((v) => m2.mutate(v))} error={m2.error?.message}><Select form={rule} name="sg" rows={sgs} label="name" /><input {...rule.register("sourceCidr")} /><input type="number" {...rule.register("fromPort")} /><input type="number" {...rule.register("toPort")} /><button disabled={!sgs.length} title={!sgs.length ? "Create a security group first" : ""}>Add inbound rule</button></InlineForm></>;
+}
+
+function Compute() {
+  const qc = useQueryClient();
+  const instances = useApiList(["instances"], "/v1/instances");
+  const images = useApiList(["compute-images"], "/v1/compute/images");
+  const types = useApiList(["instance-types"], "/v1/compute/instance-types");
+  const profiles = useApiList(["workload-profiles"], "/v1/compute/workload-profiles");
+  const vpcs = useApiList(["vpcs"], "/v1/vpcs");
+  const subnets = useApiList(["subnets"], "/v1/subnets");
+  const sgs = useApiList(["sgs"], "/v1/security-groups");
+  const quotas = useApiList(["quotas"], "/v1/quotas");
+  const providers = useQuery({ queryKey: ["providers"], queryFn: () => api<ApiData<any>>("/v1/provider-capabilities") });
+  const [selected, setSelected] = useState("");
+  const selectedInstance = instances.data?.items.find((i) => i.id === selected) || instances.data?.items[0];
+  const docker = providers.data?.data.providers?.find((p: AnyRow) => p.name === "docker");
+  const dockerReady = Boolean(docker?.enabled && docker?.healthy);
+  const running = instances.data?.items.filter((i) => i.status === "RUNNING").length || 0;
+  const stopped = instances.data?.items.filter((i) => i.status === "STOPPED").length || 0;
+  const failed = instances.data?.items.filter((i) => String(i.status).includes("FAILED")).length || 0;
+  const publicEndpoints = instances.data?.items.filter((i) => i.publicEndpoint).length || 0;
+  const quota = (name: string) => quotas.data?.items.find((q) => q.resourceType === name);
+  const invalidate = () => qc.invalidateQueries();
+  return (
+    <Page title="Compute" desc="EC2-like LocalCloud instances backed by real Docker containers. VPC, subnet, and security groups remain LocalCloud control-plane resources.">
+      <div className="cards">
+        <Card title="Instances" value={instances.data?.pagination.total || 0} />
+        <Card title="Running" value={running} />
+        <Card title="Stopped" value={stopped} />
+        <Card title="Failed" value={failed} />
+        <Card title="Public endpoints" value={publicEndpoints} />
+        <Card title="CPU quota" value={quota("compute_vcpu") ? `${quota("compute_vcpu")!.used}/${quota("compute_vcpu")!.limit}` : "0/0"} />
+        <Card title="RAM quota MB" value={quota("compute_memory_mb") ? `${quota("compute_memory_mb")!.used}/${quota("compute_memory_mb")!.limit}` : "0/0"} />
+        <Card title="Docker provider" value={dockerReady ? "healthy" : "unavailable"} />
+      </div>
+      {!dockerReady && <div className="error">Docker provider unavailable: {docker?.reason || "provider capability could not be checked"}</div>}
+      <div className="grid2">
+        <Panel title="Launch instance">
+          <LaunchInstance images={images.data?.items || []} types={types.data?.items || []} profiles={profiles.data?.items || []} vpcs={vpcs.data?.items || []} subnets={subnets.data?.items || []} sgs={sgs.data?.items || []} disabled={!dockerReady} onDone={invalidate} />
+        </Panel>
+        <Panel title="Provider model">
+          <p className="desc">Public endpoints are local-only by default and bind to 127.0.0.1. The LocalCloud private IP is logical metadata, not the Docker bridge IP.</p>
+          <p className="desc">Runtime state comes from Docker. Application readiness is separate and is only marked ready when a real HTTP readiness check succeeds.</p>
+          <button disabled title="Persistent volumes are planned for a later phase.">Attach volume</button>
+        </Panel>
+      </div>
+      <Panel title="Instances">
+        <Table rows={instances.data?.items || []} cols={["name", "id", "status", "runtimeStatus", "readinessStatus", "imageRef", "instanceType", "vpcId", "subnetId", "localcloudPrivateIp", "publicEndpoint", "vcpu", "memoryMb", "createdAt"]} onSelect={(r) => setSelected(r.id)} actions={(row) => <InstanceActions row={row} disabled={!dockerReady} onDone={invalidate} onLogs={() => setSelected(row.id)} />} />
+      </Panel>
+      {selectedInstance && <InstanceRuntime instance={selectedInstance} dockerReady={dockerReady} />}
+    </Page>
+  );
+}
+
+function LaunchInstance({ images, types, profiles, vpcs, subnets, sgs, disabled, onDone }: { images: AnyRow[]; types: AnyRow[]; profiles: AnyRow[]; vpcs: AnyRow[]; subnets: AnyRow[]; sgs: AnyRow[]; disabled: boolean; onDone: () => void }) {
+  const [name, setName] = useState("web-1");
+  const [imageId, setImageId] = useState("");
+  const [instanceType, setInstanceType] = useState("lc.micro");
+  const [vpcId, setVpcId] = useState("");
+  const [subnetId, setSubnetId] = useState("");
+  const [sgId, setSgId] = useState("");
+  const [publicEndpoint, setPublicEndpoint] = useState(true);
+  const [containerPort, setContainerPort] = useState(80);
+  const [envText, setEnvText] = useState("");
+  const img = images.find((i) => i.id === (imageId || images[0]?.id));
+  const subnet = subnets.find((s) => s.id === (subnetId || subnets[0]?.id));
+  const selectedType = instanceType || img?.recommendedInstanceType || types[0]?.id || "";
+  const minType = types.find((t) => t.id === img?.minimumInstanceType);
+  const launch = useMutation({
+    mutationFn: () => api<ApiData<any>>("/v1/instances", {
+      method: "POST",
+      headers: { "Idempotency-Key": `ui-${name}-${Date.now()}` },
+      body: JSON.stringify({
+        name,
+        imageId: imageId || images[0]?.id,
+        instanceType: selectedType,
+        vpcId: vpcId || vpcs[0]?.id,
+        subnetId: subnetId || subnets[0]?.id,
+        securityGroupIds: [sgId || sgs[0]?.id].filter(Boolean),
+        publicEndpoint: { enabled: publicEndpoint, containerPort: Number(containerPort), protocol: "http" },
+        env: parseEnv(envText)
+      })
+    }),
+    onSuccess: onDone
+  });
+  const cannotLaunch = disabled || !images.length || !types.length || !vpcs.length || !subnets.length || !sgs.length;
+  const publicBlocked = publicEndpoint && (!subnet?.public || !subnet?.publicReady);
+  return (
+    <div className="stacked">
+      <div className="grid2 compact">
+        <label>Image<select value={imageId || images[0]?.id || ""} onChange={(e) => { const next = images.find((i) => i.id === e.target.value); setImageId(e.target.value); setContainerPort(next?.defaultPort || 80); setInstanceType(next?.recommendedInstanceType || "lc.micro"); }}>{images.map((i) => <option key={i.id} value={i.id}>{i.fullRef}</option>)}</select></label>
+        <label>Instance type<select value={selectedType} onChange={(e) => setInstanceType(e.target.value)}>{types.map((t) => <option key={t.id} value={t.id} disabled={minType ? !typeAtLeast(t, minType) : false}>{t.id} - {t.vcpu} CPU / {t.memoryMb} MB</option>)}</select></label>
+        <label>Name<input value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label>VPC<select value={vpcId || vpcs[0]?.id || ""} onChange={(e) => setVpcId(e.target.value)}>{vpcs.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
+        <label>Subnet<select value={subnetId || subnets[0]?.id || ""} onChange={(e) => setSubnetId(e.target.value)}>{subnets.map((s) => <option key={s.id} value={s.id}>{s.name} {s.publicReady ? "(public ready)" : ""}</option>)}</select></label>
+        <label>Security group<select value={sgId || sgs[0]?.id || ""} onChange={(e) => setSgId(e.target.value)}>{sgs.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        <label>Container port<input type="number" value={containerPort} onChange={(e) => setContainerPort(Number(e.target.value))} /></label>
+      </div>
+      <label className="check"><input type="checkbox" checked={publicEndpoint} disabled={!subnet?.publicReady} onChange={(e) => setPublicEndpoint(e.target.checked)} /> Local public endpoint on 127.0.0.1</label>
+      <textarea value={envText} onChange={(e) => setEnvText(e.target.value)} placeholder={"Environment variables, one KEY=VALUE per line. Sensitive keys are redacted in API responses and audit logs."} />
+      <div className="cards mini">
+        <Card title="Minimum type" value={img?.minimumInstanceType || ""} />
+        <Card title="Recommended type" value={img?.recommendedInstanceType || ""} />
+        <Card title="Default port" value={img?.defaultPort || ""} />
+        <Card title="Workload profiles" value={profiles.length} />
+      </div>
+      {img?.warning && <div className="error">{img.warning}</div>}
+      {img?.requiresPersistentVolume && <div className="error">This image normally requires persistent storage. Phase 3A does not implement persistent volumes yet.</div>}
+      {String(img?.tag || "").includes("latest") && <div className="error">This image uses :latest for learning only. Required smoke tests do not depend on :latest images.</div>}
+      {publicBlocked && <div className="error">Public endpoint requires a subnet with public_ready=true and a security group rule allowing the selected TCP port.</div>}
+      {launch.error && <div className="error">{launch.error.message}</div>}
+      <button disabled={cannotLaunch || publicBlocked || launch.isPending} title={disabled ? "Docker provider is unavailable" : cannotLaunch ? "Create VPC, subnet, security group, image, and instance type metadata first" : publicBlocked ? "Public endpoint requires public_ready subnet and SG inbound rule" : ""} onClick={() => launch.mutate()}>{launch.isPending ? "Launching..." : "Launch instance"}</button>
+    </div>
+  );
+}
+
+function InstanceActions({ row, disabled, onDone, onLogs }: { row: AnyRow; disabled: boolean; onDone: () => void; onLogs: () => void }) {
+  const action = useMutation({ mutationFn: (op: string) => api(op === "terminate" ? `/v1/instances/${row.id}` : `/v1/instances/${row.id}/${op}`, { method: op === "terminate" ? "DELETE" : "POST", body: op === "terminate" ? undefined : "{}" }), onSuccess: onDone });
+  const title = disabled ? "Docker provider is unavailable" : "";
+  return <div className="row-actions"><button disabled={disabled} title={title} onClick={() => action.mutate("start")}>Start</button><button disabled={disabled} title={title} onClick={() => action.mutate("stop")}>Stop</button><button disabled={disabled} title={title} onClick={() => action.mutate("restart")}>Restart</button><button disabled={disabled} title={title} onClick={() => action.mutate("sync")}>Refresh provider state</button><button disabled={disabled} title={title} onClick={() => action.mutate("terminate")}>Terminate</button><button disabled={disabled} title={title} onClick={onLogs}>Logs</button>{action.error && <span className="error">{action.error.message}</span>}</div>;
+}
+
+function InstanceRuntime({ instance, dockerReady }: { instance: AnyRow; dockerReady: boolean }) {
+  const [tail, setTail] = useState(100);
+  const logs = useQuery({ queryKey: ["instance-logs", instance.id, tail], queryFn: () => api<ApiData<any>>(`/v1/instances/${instance.id}/logs?tail=${tail}`), enabled: false });
+  const stats = useQuery({ queryKey: ["instance-stats", instance.id], queryFn: () => api<ApiData<any>>(`/v1/instances/${instance.id}/stats`), enabled: false });
+  const events = useApiList(["instance-events", instance.id], `/v1/instances/${instance.id}/events`);
+  return (
+    <Panel title={`Instance detail: ${instance.name || instance.id}`}>
+      <div className="grid2">
+        <div>
+          <h2>Summary</h2>
+          <Table rows={[instance]} cols={["id", "status", "runtimeStatus", "readinessStatus", "imageRef", "instanceType", "localcloudPrivateIp", "publicEndpoint"]} />
+          <p className="desc">Container RUNNING does not mean the application is ready. Readiness is shown separately and may remain unknown or starting.</p>
+        </div>
+        <div>
+          <h2>Runtime</h2>
+          <pre>{JSON.stringify(instance, null, 2)}</pre>
+          <button disabled={!dockerReady} title={!dockerReady ? "Docker provider is unavailable" : ""} onClick={() => stats.refetch()}>Refresh stats</button>
+          {stats.error && <div className="error">{stats.error.message}</div>}
+          {stats.data && <pre>{JSON.stringify(stats.data.data, null, 2)}</pre>}
+        </div>
+      </div>
+      <Panel title="Real Docker logs">
+        <InlineForm onSubmit={(e) => { e.preventDefault(); logs.refetch(); }}><input type="number" value={tail} onChange={(e) => setTail(Number(e.target.value))} /><button disabled={!dockerReady} title={!dockerReady ? "Docker provider is unavailable" : ""}>Refresh logs</button></InlineForm>
+        {logs.error && <div className="error">{logs.error.message}</div>}
+        {logs.data && <><pre>{logs.data.data.logs || ""}</pre>{logs.data.data.truncated && <span className="badge">truncated</span>}</>}
+      </Panel>
+      <Panel title="Instance events"><Table rows={events.data?.items || []} cols={["createdAt", "eventType", "message", "details"]} /></Panel>
+    </Panel>
+  );
+}
+
+function parseEnv(text: string) {
+  const env: Record<string, string> = {};
+  text.split("\n").map((line) => line.trim()).filter(Boolean).forEach((line) => {
+    const [key, ...rest] = line.split("=");
+    if (key) env[key] = rest.join("=");
+  });
+  return env;
+}
+
+function typeAtLeast(selected: AnyRow, minimum: AnyRow) {
+  return Number(selected.vcpu) >= Number(minimum.vcpu) && Number(selected.memoryMb) >= Number(minimum.memoryMb);
 }
 
 function Audit() {

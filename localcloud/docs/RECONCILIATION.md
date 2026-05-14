@@ -6,7 +6,9 @@ Resource statuses include `CREATING`, `ACTIVE`, `DELETING`, `DELETED`, `FAILED`,
 
 Reconcile job statuses include `PENDING`, `RUNNING`, `SUCCEEDED`, `FAILED`, `RETRYING`, and `CANCELLED`.
 
-V1 uses a simple local logical reconciler. It validates desired state and marks resources active or deleted. Future provider integrations can replace this with real provider sync loops and backoff retries.
+V1 networking uses a simple local logical reconciler. It validates desired state and marks resources active or deleted.
+
+Phase 3A Compute uses the same reconcile job model for real Docker provider actions. Launch pulls images if needed, creates and starts containers, then syncs actual state. Stop/start/restart/sync/terminate all create jobs. Failed launch cleanup releases reserved IP and public port allocations where safe.
 
 Create, update, attach, detach, associate, disassociate, delete, apply, and destroy operations return or record reconcile jobs where they mutate logical resource state. Internet gateway attach/detach is modeled as an `update` reconcile operation because the gateway resource remains active while its desired attachment changes.
 
