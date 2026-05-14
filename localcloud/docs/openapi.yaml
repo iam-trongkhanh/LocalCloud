@@ -1,0 +1,144 @@
+openapi: 3.1.0
+info:
+  title: LocalCloud Console API
+  version: 0.1.0
+  description: Mutating POST and DELETE endpoints support Idempotency-Key. Reusing a key with the same actor, route, and body replays the stored response; reusing it with a different body returns IDEMPOTENCY_CONFLICT.
+servers:
+  - url: http://localhost:8080
+paths:
+  /healthz:
+    get:
+      summary: API process health
+      responses: { "200": { description: OK } }
+  /readyz:
+    get:
+      summary: Database and migration readiness
+      responses: { "200": { description: Ready } }
+  /v1/auth/login:
+    post:
+      summary: Login with username and password
+      responses: { "200": { description: Session created }, "401": { description: Unauthenticated } }
+  /v1/auth/logout:
+    post:
+      summary: Logout session
+      responses: { "200": { description: Logged out } }
+  /v1/me:
+    get:
+      summary: Current user, account, project, environment, and region
+      responses: { "200": { description: Current context } }
+  /v1/provider-capabilities:
+    get:
+      summary: List provider capabilities
+      responses: { "200": { description: Provider list } }
+  /v1/reconcile-jobs/{id}:
+    get:
+      summary: Get reconcile job
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: Reconcile job } }
+  /v1/resources:
+    get:
+      summary: Resource Explorer
+      responses: { "200": { description: Real V1 resources } }
+  /v1/iam/users:
+    get: { summary: List users, responses: { "200": { description: Users } } }
+    post: { summary: Create user, responses: { "201": { description: Created } } }
+  /v1/iam/users/{id}:
+    get:
+      summary: Get user
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: User } }
+  /v1/iam/groups:
+    get: { summary: List groups, responses: { "200": { description: Groups } } }
+    post: { summary: Create group, responses: { "201": { description: Created } } }
+  /v1/iam/groups/{id}/users:
+    get: { summary: List group users, responses: { "200": { description: Users } } }
+    post: { summary: Add user to group, responses: { "200": { description: Added } } }
+  /v1/iam/groups/{id}/users/{user_id}:
+    delete: { summary: Remove user from group, responses: { "200": { description: Removed } } }
+  /v1/iam/policies:
+    get: { summary: List policies, responses: { "200": { description: Policies } } }
+    post: { summary: Create policy, responses: { "201": { description: Created } } }
+  /v1/iam/attach-policy:
+    post: { summary: Attach policy to user or group, responses: { "200": { description: Attached } } }
+  /v1/iam/access-keys:
+    post: { summary: Create access key and show secret once, responses: { "201": { description: Created } } }
+  /v1/iam/users/{id}/access-keys:
+    get: { summary: List access key metadata, responses: { "200": { description: Access keys } } }
+  /v1/iam/access-keys/{id}/disable:
+    post: { summary: Disable access key, responses: { "200": { description: Disabled } } }
+  /v1/iam/access-keys/{id}:
+    delete: { summary: Delete access key, responses: { "200": { description: Deleted } } }
+  /v1/iam/simulate:
+    post: { summary: Simulate IAM decision, responses: { "200": { description: Decision } } }
+  /v1/vpcs:
+    get: { summary: List VPCs, responses: { "200": { description: VPCs } } }
+    post: { summary: Create VPC, responses: { "201": { description: Created } } }
+  /v1/vpcs/{id}:
+    get: { summary: Get VPC, responses: { "200": { description: VPC } } }
+    delete: { summary: Delete VPC, responses: { "200": { description: Deleted } } }
+  /v1/subnets:
+    get: { summary: List subnets, responses: { "200": { description: Subnets } } }
+    post: { summary: Create subnet, responses: { "201": { description: Created } } }
+  /v1/subnets/{id}:
+    get: { summary: Get subnet, responses: { "200": { description: Subnet } } }
+    delete: { summary: Delete subnet, responses: { "200": { description: Deleted } } }
+  /v1/route-tables:
+    get: { summary: List route tables, responses: { "200": { description: Route tables } } }
+    post: { summary: Create route table, responses: { "201": { description: Created } } }
+  /v1/route-tables/{id}:
+    delete: { summary: Delete route table, responses: { "200": { description: Deleted } } }
+  /v1/route-tables/{id}/routes:
+    get: { summary: List routes, responses: { "200": { description: Routes } } }
+    post: { summary: Create route, responses: { "201": { description: Created } } }
+  /v1/route-tables/{id}/routes/{route_id}:
+    delete: { summary: Delete route, responses: { "200": { description: Deleted } } }
+  /v1/route-table-associations:
+    post: { summary: Associate route table, responses: { "201": { description: Created } } }
+  /v1/route-table-associations/{id}:
+    delete: { summary: Disassociate route table, responses: { "200": { description: Deleted } } }
+  /v1/internet-gateways:
+    get: { summary: List internet gateways, responses: { "200": { description: Internet gateways } } }
+    post: { summary: Create internet gateway, responses: { "201": { description: Created } } }
+  /v1/internet-gateways/{id}/attach:
+    post: { summary: Attach internet gateway, responses: { "200": { description: Attached } } }
+  /v1/internet-gateways/{id}/detach:
+    post: { summary: Detach internet gateway, responses: { "200": { description: Detached } } }
+  /v1/internet-gateways/{id}:
+    delete: { summary: Delete internet gateway, responses: { "200": { description: Deleted } } }
+  /v1/security-groups:
+    get: { summary: List security groups, responses: { "200": { description: Security groups } } }
+    post: { summary: Create security group, responses: { "201": { description: Created } } }
+  /v1/security-groups/{id}:
+    get: { summary: Get security group, responses: { "200": { description: Security group } } }
+    delete: { summary: Delete security group, responses: { "200": { description: Deleted } } }
+  /v1/security-groups/{id}/rules:
+    post: { summary: Authorize security group rule, responses: { "201": { description: Created } } }
+  /v1/security-groups/{id}/rules/{rule_id}:
+    delete: { summary: Revoke security group rule, responses: { "200": { description: Deleted } } }
+  /v1/network/topology:
+    get: { summary: Network topology, responses: { "200": { description: Topology } } }
+  /v1/audit-events:
+    get: { summary: Audit trail, responses: { "200": { description: Events } } }
+  /v1/quotas:
+    get: { summary: Quotas, responses: { "200": { description: Quotas } } }
+    post: { summary: Update quota, responses: { "200": { description: Updated } } }
+  /v1/usage:
+    get: { summary: Usage, responses: { "200": { description: Usage } } }
+  /v1/costs:
+    get: { summary: Deterministic local fake cost, responses: { "200": { description: Costs } } }
+  /v1/stacks:
+    get: { summary: List stacks, responses: { "200": { description: Stacks } } }
+  /v1/stacks/validate:
+    post: { summary: Validate stack, responses: { "200": { description: Validation } } }
+  /v1/stacks/plan:
+    post: { summary: Plan stack, responses: { "200": { description: Plan } } }
+  /v1/stacks/apply:
+    post: { summary: Apply stack, responses: { "200": { description: Applied } } }
+  /v1/stacks/{id}:
+    get: { summary: Get stack, responses: { "200": { description: Stack } } }
+  /v1/stacks/{id}/resources:
+    get: { summary: List stack resources, responses: { "200": { description: Resources } } }
+  /v1/stacks/{id}/events:
+    get: { summary: List stack events, responses: { "200": { description: Events } } }
+  /v1/stacks/{id}/destroy:
+    post: { summary: Destroy stack, responses: { "200": { description: Destroyed } } }

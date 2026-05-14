@@ -1,0 +1,9 @@
+.gitnexus/
+.DS_Store
+localcloud/apps/api/.env
+localcloud/apps/web/.env
+localcloud/.bin/
+localcloud/.gocache/
+localcloud/.gomodcache/
+localcloud/apps/web/node_modules/
+localcloud/apps/web/dist/
